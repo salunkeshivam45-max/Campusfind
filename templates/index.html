@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Campusfind — VIT Pune Campus &amp; Indoor Navigation</title>
+  <meta name="description" content="Campusfind for Vishwakarma Institute of Technology (VIT Pune, Bibwewadi): interactive campus map, multi-floor indoor navigation, room &amp; lab search, student dashboard, and live campus notices." />
+  <meta property="og:title" content="Campusfind — VIT Pune Campus &amp; Indoor Navigation" />
+  <meta property="og:description" content="Navigate VIT Pune Bibwewadi campus buildings, labs, classrooms, library, canteen, and step-free routes with interactive indoor floorplans." />
+  <meta property="og:type" content="website" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header & Omnibox Search -->
+    <header class="topbar">
+      <div class="brand" id="brandHome" role="button" tabindex="0" title="Campusfind — VIT Pune Home">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <rect width="32" height="32" rx="9" fill="#1D4ED8"/>
+            <path d="M16 6.5C11.86 6.5 8.5 9.86 8.5 14C8.5 19.6 16 26.5 16 26.5C16 26.5 23.5 19.6 23.5 14C23.5 9.86 20.14 6.5 16 6.5Z" fill="#FFFFFF"/>
+            <circle cx="16" cy="14" r="3" fill="#1D4ED8"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Campusfind</span>
+          <span class="brand-sub">VIT Pune · Bibwewadi</span>
+        </div>
+      </div>
+
+      <!-- Global Location Search Omnibox -->
+      <div class="omnibox-wrap" id="omniboxWrap">
+        <div class="omnibox-input-row">
+          <span class="omnibox-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="9" cy="9" r="6"/>
+              <path d="M14 14L18 18" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <input
+            type="search"
+            id="globalSearchInput"
+            class="omnibox-input"
+            placeholder="Search room 1321A, NVIDIA Lab, Canteen, T&amp;P, washroom... (Press /)"
+            autocomplete="off"
+            aria-label="Search campus buildings, rooms, labs, and facilities"
+          />
+          <button type="button" id="clearGlobalSearchBtn" class="icon-btn hidden" title="Clear search" aria-label="Clear search">✕</button>
+          <kbd class="kbd-hint">/</kbd>
+        </div>
+        <div id="globalSearchDropdown" class="omnibox-dropdown hidden" role="listbox"></div>
+      </div>
+
+      <!-- Primary Workspace Navigation -->
+      <nav class="main-nav" aria-label="Primary Views">
+        <button type="button" class="nav-pill active" data-view="explore">
+          <span class="nav-dot"></span> Explore &amp; Navigate
+        </button>
+        <button type="button" class="nav-pill" data-view="indoor">
+          Building &amp; Indoor
+        </button>
+        <button type="button" class="nav-pill" data-view="dashboard">
+          My Dashboard
+        </button>
+        <button type="button" class="nav-pill" data-view="admin" id="adminNavBtn">
+          Admin <span id="adminNavBadge" class="badge-mini hidden">ON</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Live Notices Banner -->
+    <div id="noticeBar" class="notice-bar hidden">
+      <div class="notice-bar-inner">
+        <span class="notice-pill-label">CAMPUS LIVE</span>
+        <div id="noticeTickerText" class="notice-ticker-text"></div>
+        <div class="notice-bar-actions">
+          <button type="button" id="noticeLocateBtn" class="btn-link">Locate</button>
+          <button type="button" id="noticeNextBtn" class="btn-link" title="Next notice">Next ›</button>
+          <button type="button" id="noticeDismissBtn" class="btn-link" title="Hide notices">✕</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN CONTENT VIEWS -->
+    <main class="workspace">
+      <!-- ============================================================ -->
+      <!-- VIEW 1: EXPLORE & CAMPUS NAVIGATION                          -->
+      <!-- ============================================================ -->
+      <section id="view-explore" class="view-pane active">
+        <div class="explore-layout">
+          <!-- Left Sidebar: Directions + Quick Utilities + Directory -->
+          <aside class="side-rail" id="exploreSideRail">
+            <div class="rail-tabs">
+              <button type="button" class="rail-tab active" data-rail="directions">Directions</button>
+              <button type="button" class="rail-tab" data-rail="directory">Directory</button>
+              <button type="button" class="rail-tab" data-rail="buildings">Buildings (9)</button>
+            </div>
+
+            <!-- Rail Panel 1: Route Planner & Turn-by-Turn -->
+            <div id="rail-directions" class="rail-panel active">
+              <div class="card route-planner-card">
+                <div class="card-header-row">
+                  <h2>Campus &amp; Indoor Route</h2>
+                  <button type="button" id="clearRouteBtn" class="btn-text hidden">Clear</button>
+                </div>
+
+                <div class="route-inputs">
+                  <div class="field-group">
+                    <label for="routeFromSelect">Start Point</label>
+                    <div class="select-with-action">
+                      <select id="routeFromSelect" class="select-input"></select>
+                      <button type="button" id="useGpsBtn" class="btn-chip" title="Snap GPS coordinates to VIT Pune campus">📍 GPS</button>
+                    </div>
+                  </div>
+
+                  <div class="swap-row">
+                    <button type="button" id="swapEndpointsBtn" class="swap-btn" title="Swap start and destination">⇅ Swap Start &amp; Destination</button>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="routeToSelect">Destination</label>
+                    <select id="routeToSelect" class="select-input"></select>
+                  </div>
+                </div>
+
+                <label class="toggle-row">
+                  <input type="checkbox" id="accessibleRouteToggle" />
+                  <span class="toggle-slider"></span>
+                  <span class="toggle-label">
+                    <strong>Step-Free / Accessible Route</strong>
+                    <small>Prefer elevators &amp; ramps; avoid staircases</small>
+                  </span>
+                </label>
+
+                <button type="button" id="computeRouteBtn" class="btn-primary full-width">
+                  Get Directions
+                </button>
+
+                <div class="quick-find-strip">
+                  <span class="strip-label">Quick Nearest:</span>
+                  <button type="button" class="btn-chip quick-nearest-btn" data-category="Restroom">🚻 Restroom</button>
+                  <button type="button" class="btn-chip quick-nearest-btn" data-category="Food &amp; Dining">☕ Food</button>
+                  <button type="button" class="btn-chip quick-nearest-btn" data-category="Library">📚 Library</button>
+                </div>
+              </div>
+
+              <!-- Quick Popular Campus Spots when no route active -->
+              <div id="quickSpotsCard" class="card">
+                <h3>Popular VIT Pune Spots</h3>
+                <div id="popularSpotsGrid" class="chips-grid"></div>
+              </div>
+
+              <!-- Active Route Output -->
+              <div id="routeOutputCard" class="card hidden">
+                <div id="routeSummaryBox" class="route-summary"></div>
+                <div id="routeWarningsBox" class="route-warnings hidden"></div>
+                <div id="routeIndoorPrompt" class="route-indoor-prompt hidden"></div>
+                <ol id="routeStepsList" class="steps-list"></ol>
+              </div>
+            </div>
+
+            <!-- Rail Panel 2: Location Search & Category Directory -->
+            <div id="rail-directory" class="rail-panel">
+              <div class="card">
+                <div class="field-group">
+                  <label for="dirSearchInput">Filter Rooms, Labs &amp; Facilities</label>
+                  <input type="search" id="dirSearchInput" class="text-input" placeholder="Room code, lab, department, alias..." />
+                </div>
+                <div class="dir-filters-row">
+                  <select id="dirBuildingFilter" class="select-input compact">
+                    <option value="">All Buildings</option>
+                  </select>
+                  <select id="dirFloorFilter" class="select-input compact">
+                    <option value="">All Floors</option>
+                    <option value="0">Ground / Outdoor</option>
+                    <option value="1">Floor 1</option>
+                    <option value="2">Floor 2</option>
+                    <option value="3">Floor 3</option>
+                    <option value="4">Floor 4</option>
+                  </select>
+                  <label class="inline-check">
+                    <input type="checkbox" id="dirAccessibleFilter" /> Step-Free
+                  </label>
+                </div>
+                <div id="dirCategoryChips" class="category-chips"></div>
+              </div>
+              <div id="dirResultsCount" class="results-meta"></div>
+              <div id="dirResultsList" class="directory-list"></div>
+            </div>
+
+            <!-- Rail Panel 3: Buildings Overview List -->
+            <div id="rail-buildings" class="rail-panel">
+              <div id="buildingsRailList" class="buildings-rail-list"></div>
+            </div>
+          </aside>
+
+          <!-- Centerpiece: Interactive VIT Pune Campus Map -->
+          <div class="map-stage">
+            <!-- Map Top Controls -->
+            <div class="map-toolbar">
+              <div class="map-layer-group" role="group" aria-label="Map style">
+                <button type="button" class="layer-btn active" data-map-layer="osm">Street Map</button>
+                <button type="button" class="layer-btn" data-map-layer="satellite">Satellite</button>
+                <button type="button" class="layer-btn" data-map-layer="vector">Vector Map</button>
+              </div>
+
+              <div class="map-filter-group" role="group" aria-label="Building and Floor Filter">
+                <select id="mapBuildingFilter" class="map-filter-select" aria-label="Filter map markers by building">
+                  <option value="">All Buildings</option>
+                  <option value="__outdoor__">Outdoor / Campus-Wide</option>
+                </select>
+                <select id="mapFloorFilter" class="map-filter-select" aria-label="Filter map markers by floor">
+                  <option value="0" selected>Outdoor &amp; Ground (F0)</option>
+                  <option value="1">Floor 1</option>
+                  <option value="2">Floor 2</option>
+                  <option value="3">Floor 3</option>
+                  <option value="4">Floor 4</option>
+                  <option value="all">All Floors</option>
+                </select>
+              </div>
+
+              <div class="map-toggle-group">
+                <button type="button" id="toggleWalkwaysBtn" class="map-pill-btn active" title="Show/hide campus pathways">Walkways</button>
+                <button type="button" id="toggleLabelsBtn" class="map-pill-btn active" title="Show/hide building labels">Labels</button>
+                <button type="button" id="fitCampusBtn" class="map-pill-btn" title="Reset map zoom to full campus">Fit Campus</button>
+              </div>
+            </div>
+
+            <!-- Map Zoom Buttons -->
+            <div class="map-zoom-controls">
+              <button type="button" id="mapZoomInBtn" title="Zoom In">+</button>
+              <button type="button" id="mapZoomOutBtn" title="Zoom Out">−</button>
+            </div>
+
+            <!-- Built-In Interactive Vector Campus Map (Offline Fallback) -->
+            <div id="vectorMapContainer" class="vector-map-container hidden">
+              <svg id="campusSvg" class="campus-svg" viewBox="0 0 1100 760" preserveAspectRatio="xMidYMid meet">
+                <defs>
+                  <pattern id="lawnPattern" width="24" height="24" patternUnits="userSpaceOnUse">
+                    <rect width="24" height="24" fill="#ECFDF5" />
+                    <circle cx="6" cy="6" r="1.2" fill="#A7F3D0" />
+                    <circle cx="18" cy="18" r="1.2" fill="#A7F3D0" />
+                  </pattern>
+                  <filter id="bldgShadow" x="-15%" y="-15%" width="140%" height="140%">
+                    <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.14"/>
+                  </filter>
+                  <filter id="routeGlow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur stdDeviation="3" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur"/>
+                      <feMergeNode in="SourceGraphic"/>
+                    </feMerge>
+                  </filter>
+                </defs>
+                <g id="mapViewport">
+                  <!-- Campus Grounds, Roads & Lawns rendered by JS -->
+                  <g id="campusBaseLayer"></g>
+                  <g id="campusWalkwaysLayer"></g>
+                  <g id="campusBuildingsLayer"></g>
+                  <g id="campusLandmarksLayer"></g>
+                  <g id="campusRouteLayer"></g>
+                  <g id="campusLabelsLayer"></g>
+                </g>
+              </svg>
+              <div class="map-legend-chip">
+                <span><i class="dot open"></i> Open Block</span>
+                <span><i class="dot route"></i> Active Route</span>
+                <span><i class="dot blocked"></i> Closed Path</span>
+                <span class="scale-bar" id="mapScaleLabel">~50 m</span>
+              </div>
+            </div>
+
+            <!-- Official VIT Pune Leaflet Street / Satellite Map Layer -->
+            <div id="leafletMapContainer" class="leaflet-map-container"></div>
+
+            <!-- Floating Selected Building / Location Inspector Card -->
+            <div id="mapInspectorCard" class="inspector-card hidden"></div>
+
+            <!-- Floating Mini Indoor Route Strip when route enters a building -->
+            <div id="indoorRouteMiniBar" class="indoor-mini-bar hidden"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- VIEW 2: BUILDING & INDOOR FLOORPLAN NAVIGATION               -->
+      <!-- ============================================================ -->
+      <section id="view-indoor" class="view-pane">
+        <div class="indoor-layout">
+          <div class="indoor-header-bar">
+            <div id="indoorBuildingStrip" class="indoor-building-strip"></div>
+          </div>
+
+          <div class="indoor-main">
+            <!-- Floorplan Canvas -->
+            <div class="floorplan-stage">
+              <div class="floorplan-controls">
+                <div class="floor-switcher" id="floorSwitcher"></div>
+                <div class="floor-meta-badges" id="floorMetaBadges"></div>
+                <div class="floor-zoom-btns">
+                  <button type="button" id="fpZoomInBtn" class="map-pill-btn">+</button>
+                  <button type="button" id="fpZoomOutBtn" class="map-pill-btn">−</button>
+                  <button type="button" id="fpResetBtn" class="map-pill-btn">Fit Floorplan</button>
+                </div>
+              </div>
+
+              <!-- Active Indoor Route Floor Stepper -->
+              <div id="indoorRouteFloorBanner" class="indoor-route-banner hidden"></div>
+
+              <div id="floorplanCanvasWrap" class="floorplan-canvas-wrap">
+                <svg id="floorplanSvg" class="floorplan-svg" viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet">
+                  <defs>
+                    <pattern id="floorGrid" width="25" height="25" patternUnits="userSpaceOnUse">
+                      <path d="M 25 0 L 0 0 0 25" fill="none" stroke="#E2E8F0" stroke-width="0.7" />
+                    </pattern>
+                  </defs>
+                  <g id="fpViewport">
+                    <g id="fpBaseLayer"></g>
+                    <g id="fpRoomsLayer"></g>
+                    <g id="fpNodesLayer"></g>
+                    <g id="fpRouteLayer"></g>
+                  </g>
+                </svg>
+              </div>
+            </div>
+
+            <!-- Building Rooms & Details Side Panel -->
+            <aside class="indoor-sidebar">
+              <div id="indoorBuildingInfoCard" class="card"></div>
+              <div class="card">
+                <div class="card-header-row">
+                  <h3>Rooms on Selected Floor</h3>
+                  <input type="search" id="indoorRoomFilter" class="text-input compact" placeholder="Filter room..." />
+                </div>
+                <div id="indoorRoomsList" class="indoor-rooms-list"></div>
+              </div>
+              <div id="indoorSelectedRoomCard" class="card hidden"></div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- VIEW 3: STUDENT / INDIVIDUAL DASHBOARD                       -->
+      <!-- ============================================================ -->
+      <section id="view-dashboard" class="view-pane">
+        <div class="dashboard-container">
+          <div class="dashboard-hero">
+            <div>
+              <h1>Your VIT Pune Campus Dashboard</h1>
+              <p>Quick access to your saved spots, today's timetable with 1-click navigation, campus notices, and personal utilities.</p>
+            </div>
+            <div class="profile-switcher">
+              <label for="profileSelect">Profile:</label>
+              <select id="profileSelect" class="select-input compact">
+                <option value="default">VIT Student (Default)</option>
+                <option value="firstyear">First-Year DESH</option>
+                <option value="visitor">Campus Visitor</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="dashboardStatsRow" class="stats-grid"></div>
+
+          <div class="dashboard-grid">
+            <!-- Left Column: Class Schedule + One-Tap Utilities -->
+            <div class="dash-col">
+              <div class="card">
+                <div class="card-header-row">
+                  <div>
+                    <h2>Today's Schedule &amp; Next Class</h2>
+                    <p class="muted-text">Tap Navigate to route directly to your classroom or lab.</p>
+                  </div>
+                  <button type="button" id="toggleAddClassBtn" class="btn-chip">+ Add Class</button>
+                </div>
+
+                <form id="addClassForm" class="inline-form hidden">
+                  <input type="text" id="schedTimeInput" class="text-input" placeholder="e.g. 02:30 PM – 03:30 PM" required />
+                  <input type="text" id="schedCourseInput" class="text-input" placeholder="Course / Lab name" required />
+                  <select id="schedLocationSelect" class="select-input" required></select>
+                  <button type="submit" class="btn-primary">Save Class</button>
+                </form>
+
+                <div id="scheduleList" class="schedule-list"></div>
+              </div>
+
+              <div class="card">
+                <h2>One-Tap Campus Finder</h2>
+                <p class="muted-text">Find and navigate to the nearest open facility from Main Gate or your current start point.</p>
+                <div class="utility-tiles">
+                  <button type="button" class="utility-tile dash-nearest-btn" data-category="Restroom">
+                    <span class="u-icon">🚻</span>
+                    <strong>Nearest Restroom</strong>
+                    <small>Step-free &amp; water station</small>
+                  </button>
+                  <button type="button" class="utility-tile dash-nearest-btn" data-category="Food &amp; Dining">
+                    <span class="u-icon">🍽️</span>
+                    <strong>Nearest Food</strong>
+                    <small>Canteen &amp; Nescafé kiosk</small>
+                  </button>
+                  <button type="button" class="utility-tile dash-nearest-btn" data-category="Library">
+                    <span class="u-icon">📚</span>
+                    <strong>Study Hall</strong>
+                    <small>Central Library quiet zone</small>
+                  </button>
+                  <button type="button" class="utility-tile dash-loc-btn" data-loc="loc-student-section">
+                    <span class="u-icon">🪪</span>
+                    <strong>Student Section</strong>
+                    <small>Bonafide, IDs &amp; Forms</small>
+                  </button>
+                  <button type="button" class="utility-tile dash-loc-btn" data-loc="loc-tnp">
+                    <span class="u-icon">💼</span>
+                    <strong>T&amp;P Cell</strong>
+                    <small>DES Building · DES-001</small>
+                  </button>
+                  <button type="button" class="utility-tile dash-loc-btn" data-loc="loc-first-aid">
+                    <span class="u-icon">🩺</span>
+                    <strong>Medical / First Aid</strong>
+                    <small>Building 1 · Ground Floor</small>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Saved Places + Active Notices + Recent Routes -->
+            <div class="dash-col">
+              <div class="card">
+                <div class="card-header-row">
+                  <div>
+                    <h2>Saved Places</h2>
+                    <p class="muted-text">Pin labs, study spots, or offices you visit often.</p>
+                  </div>
+                </div>
+                <form id="addSavedPlaceForm" class="saved-add-row">
+                  <select id="savedPlaceSelect" class="select-input"></select>
+                  <input type="text" id="savedPlaceLabelInput" class="text-input" placeholder="Nickname (optional)" />
+                  <button type="submit" class="btn-primary">Save</button>
+                </form>
+                <div id="savedPlacesList" class="saved-places-list"></div>
+              </div>
+
+              <div class="card">
+                <h2>Live Campus Notices</h2>
+                <div id="dashboardNoticesList" class="notices-feed"></div>
+              </div>
+
+              <div class="card">
+                <h2>Recent Routes</h2>
+                <div id="recentRoutesList" class="recent-routes-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- VIEW 4: ADMIN CONSOLE                                        -->
+      <!-- ============================================================ -->
+      <section id="view-admin" class="view-pane">
+        <div class="admin-container">
+          <!-- Admin Login Screen -->
+          <div id="adminLoginView" class="admin-login-card card">
+            <div class="admin-lock-badge">ADMINISTRATION</div>
+            <h2>Campusfind Admin Console</h2>
+            <p class="muted-text">Sign in to manage VIT Pune buildings, rooms, walkway &amp; elevator closures, campus notices, and navigation analytics.</p>
+            <form id="adminLoginForm" class="admin-login-form">
+              <div class="field-group">
+                <label for="adminEmailInput">Admin Email</label>
+                <input type="email" id="adminEmailInput" class="text-input" placeholder="admin@vit.edu" required />
+              </div>
+              <div class="field-group">
+                <label for="adminPasswordInput">Password</label>
+                <input type="password" id="adminPasswordInput" class="text-input" placeholder="Enter admin password" required />
+              </div>
+              <div id="adminLoginError" class="form-error hidden"></div>
+              <button type="submit" class="btn-primary full-width">Sign In to Admin Console</button>
+            </form>
+            <div class="demo-cred-hint">
+              Demo Admin Credentials: <code>admin@vit.edu</code> / <code>campusfind2026</code>
+            </div>
+          </div>
+
+          <!-- Authenticated Admin Workspace -->
+          <div id="adminWorkspaceView" class="hidden">
+            <div class="admin-topbar card">
+              <div>
+                <h1 id="adminWelcomeTitle">Campusfind Admin Console</h1>
+                <p class="muted-text">Changes immediately update the live campus map, indoor floorplans, and shortest-path routing.</p>
+              </div>
+              <div class="admin-header-actions">
+                <button type="button" id="adminRefreshBtn" class="btn-chip">↻ Refresh</button>
+                <button type="button" id="adminResetDemoBtn" class="btn-chip danger-outline">Reset Demo Data</button>
+                <button type="button" id="adminLogoutBtn" class="btn-chip">Sign Out</button>
+              </div>
+            </div>
+
+            <div class="admin-subtabs">
+              <button type="button" class="admin-subtab active" data-admin-tab="analytics">Analytics &amp; Demand</button>
+              <button type="button" class="admin-subtab" data-admin-tab="locations">Buildings &amp; Rooms</button>
+              <button type="button" class="admin-subtab" data-admin-tab="closures">Path &amp; Elevator Closures</button>
+              <button type="button" class="admin-subtab" data-admin-tab="notices">Campus Notices</button>
+            </div>
+
+            <!-- Admin Tab 1: Analytics -->
+            <div id="admin-tab-analytics" class="admin-tab-pane active">
+              <div id="adminKpisGrid" class="stats-grid"></div>
+              <div class="admin-two-col">
+                <div class="card">
+                  <h3>Top Searched Locations &amp; Queries</h3>
+                  <div id="adminTopSearchesChart" class="bar-chart"></div>
+                </div>
+                <div class="card">
+                  <h3>Most Navigated Destinations</h3>
+                  <div id="adminTopDestinationsChart" class="bar-chart"></div>
+                </div>
+              </div>
+              <div class="admin-two-col">
+                <div class="card">
+                  <h3>Recent Search Logs</h3>
+                  <div id="adminRecentSearchesTable" class="table-wrap"></div>
+                </div>
+                <div class="card">
+                  <h3>Recent Computed Routes</h3>
+                  <div id="adminRecentRoutesTable" class="table-wrap"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Admin Tab 2: Buildings & Rooms CRUD -->
+            <div id="admin-tab-locations" class="admin-tab-pane">
+              <div class="card">
+                <h3>Buildings Status &amp; Accessibility Controls</h3>
+                <div id="adminBuildingsTable" class="table-wrap"></div>
+              </div>
+
+              <div class="admin-two-col">
+                <div class="card">
+                  <h3>Add New Room or Campus Landmark</h3>
+                  <form id="adminCreateLocationForm" class="admin-form-grid">
+                    <div class="field-group">
+                      <label for="newLocName">Name *</label>
+                      <input type="text" id="newLocName" class="text-input" placeholder="e.g. Robotics Innovation Studio" required />
+                    </div>
+                    <div class="field-group">
+                      <label for="newLocCode">Room Code</label>
+                      <input type="text" id="newLocCode" class="text-input" placeholder="e.g. 1219 or LAB-05" />
+                    </div>
+                    <div class="field-group">
+                      <label for="newLocBuilding">Building</label>
+                      <select id="newLocBuilding" class="select-input"></select>
+                    </div>
+                    <div class="field-group">
+                      <label for="newLocFloor">Floor (0 = Ground)</label>
+                      <input type="number" id="newLocFloor" class="text-input" value="0" min="0" max="5" />
+                    </div>
+                    <div class="field-group">
+                      <label for="newLocCategory">Category</label>
+                      <select id="newLocCategory" class="select-input">
+                        <option>Classroom</option>
+                        <option>Lab</option>
+                        <option>Department</option>
+                        <option>Admin &amp; Services</option>
+                        <option>Library</option>
+                        <option>Food &amp; Dining</option>
+                        <option>Auditorium</option>
+                        <option>Sports &amp; Utility</option>
+                        <option>Restroom</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="newLocDept">Department</label>
+                      <input type="text" id="newLocDept" class="text-input" placeholder="e.g. Computer Engineering" />
+                    </div>
+                    <div class="field-group full-span">
+                      <label for="newLocAliases">Search Aliases (comma-separated)</label>
+                      <input type="text" id="newLocAliases" class="text-input" placeholder="e.g. robotics, drone lab, innovation" />
+                    </div>
+                    <div class="field-group full-span">
+                      <label for="newLocDesc">Description</label>
+                      <input type="text" id="newLocDesc" class="text-input" placeholder="Brief description of room facilities..." />
+                    </div>
+                    <label class="inline-check">
+                      <input type="checkbox" id="newLocAccessible" checked /> Step-Free Accessible
+                    </label>
+                    <button type="submit" class="btn-primary">Create &amp; Connect to Graph</button>
+                  </form>
+                </div>
+
+                <div class="card">
+                  <div class="card-header-row">
+                    <h3>Manage Locations (<span id="adminLocCount">0</span>)</h3>
+                    <input type="search" id="adminLocSearch" class="text-input compact" placeholder="Filter locations..." />
+                  </div>
+                  <div id="adminLocationsTable" class="table-wrap tall-table"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Admin Tab 3: Walkway / Elevator / Stairs Closures -->
+            <div id="admin-tab-closures" class="admin-tab-pane">
+              <div class="card">
+                <div class="card-header-row">
+                  <div>
+                    <h3>Walkway, Entrance, Elevator &amp; Staircase Closures</h3>
+                    <p class="muted-text">Blocking an edge immediately marks it closed on the map and forces Dijkstra routing to find an alternate path.</p>
+                  </div>
+                  <select id="adminEdgeTypeFilter" class="select-input compact">
+                    <option value="all">All Edge Types</option>
+                    <option value="walkway">Outdoor Walkways</option>
+                    <option value="elevator">Elevators</option>
+                    <option value="stairs">Staircases</option>
+                    <option value="entrance">Building Entrances</option>
+                  </select>
+                </div>
+                <div id="adminEdgesTable" class="table-wrap tall-table"></div>
+              </div>
+            </div>
+
+            <!-- Admin Tab 4: Campus Notices CRUD -->
+            <div id="admin-tab-notices" class="admin-tab-pane">
+              <div class="admin-two-col">
+                <div class="card">
+                  <h3>Publish Campus Notice</h3>
+                  <form id="adminCreateNoticeForm" class="admin-form-stack">
+                    <div class="field-group">
+                      <label for="newNoticeTitle">Notice Title *</label>
+                      <input type="text" id="newNoticeTitle" class="text-input" placeholder="e.g. Gate 2 Maintenance Notice" required />
+                    </div>
+                    <div class="field-group">
+                      <label for="newNoticeCategory">Category</label>
+                      <select id="newNoticeCategory" class="select-input">
+                        <option>Academic</option>
+                        <option>Event</option>
+                        <option>Facility</option>
+                        <option>Alert</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="newNoticeLocation">Linked Campus Location (Optional)</label>
+                      <select id="newNoticeLocation" class="select-input"></select>
+                    </div>
+                    <div class="field-group">
+                      <label for="newNoticeBody">Message *</label>
+                      <textarea id="newNoticeBody" class="text-input" rows="3" placeholder="Details visible to all students and visitors..." required></textarea>
+                    </div>
+                    <button type="submit" class="btn-primary">Publish Live Notice</button>
+                  </form>
+                </div>
+                <div class="card">
+                  <h3>All Campus Notices</h3>
+                  <div id="adminNoticesList" class="admin-notices-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
